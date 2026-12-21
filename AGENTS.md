@@ -1,6 +1,6 @@
 ## Purpose
 
-`codeecho` is a Python developer tool that scans a codebase to detect and highlight ECHOES of duplicated or near-duplicated code, enabling refactoring toward cleaner, more maintainable designs. Built with Python >=3.14 and managed by Poetry 2.2+. Key runtime dependencies: `logenrich` (structured logging) and `env-dir-bootstrap` (config directory bootstrapping via `CODEECHO_CONFIG_DIR`). Run with `poetry run python -m codeecho`. Format: `poetry run black codeecho`. Lint: `poetry run pylint codeecho`. Tests with coverage: `poetry run pytest --cov=codeecho tests --cov-report html`.
+`codeecho` is a Python developer tool that scans a codebase to detect and highlight ECHOES of duplicated or near-duplicated code, enabling refactoring toward cleaner, more maintainable designs. Built with Python >=3.15 and managed by Poetry 2.2+. Key runtime dependencies: `logenrich` (structured logging) and `env-dir-bootstrap` (config directory bootstrapping via `CODEECHO_CONFIG_DIR`). Run with `poetry run python -m codeecho`. Format: `poetry run black codeecho`. Lint: `poetry run pylint codeecho`. Tests with coverage: `poetry run pytest --cov=codeecho tests --cov-report html`.
 
 ## Tree
 
