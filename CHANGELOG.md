@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0 - 2026-12-21
+
+### Changed
+
+- **Breaking:** the minimum supported Python version is now 3.15 (previously 3.14).
+- Updated the `black` (26.12.0), `braincraft` (1.3.2), `click` (8.5.1), `pylint` (4.2.1), `pytest` (9.2.0) and
+  `tree-sitter-gosu` (0.3.0) dependencies. `tree-sitter` stays at 0.26.x because `tree-sitter-gosu` requires `<0.27`.
+- CI workflows now run on Python 3.15.
+
 ## 1.3.0 - 2026-10-31
 
 ### Added
