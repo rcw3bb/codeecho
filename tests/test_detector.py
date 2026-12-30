@@ -5,6 +5,8 @@ Tests for codeecho.detector.
 :since: 1.0.0
 """
 
+import pytest
+
 from codeecho.detector import (
     _is_nested,
     _jaccard,
@@ -120,6 +122,59 @@ def test_detect_no_duplicates(session_db, session_id):
     assert cnt1 == 0
     assert cnt2 == 0
     assert cnt3 == 0
+
+
+def _self_and_copy(session_id: str, file_end_line: int = 15) -> list[Fragment]:
+    """Two identical one-function files: a function and a whole-file fragment for each.
+
+    :since: 2.0.0
+    """
+    tokens = ["def", "foo", "(", ")", ":"]
+    frags = []
+    for name in ("a", "b"):
+        path = f"/{name}.py"
+        frags.append(
+            _make_frag(f"func_{name}", session_id, "raw", "norm", tokens, path, 1, 14)
+        )
+        frags.append(
+            _make_frag(
+                f"file_{name}",
+                session_id,
+                "raw",
+                "norm",
+                tokens,
+                path,
+                1,
+                file_end_line,
+                "file",
+            )
+        )
+    return frags
+
+
+@pytest.mark.parametrize("types", [{1, 2, 3}, {2}, {3}])
+def test_detect_ignores_function_and_its_containing_file(session_db, session_id, types):
+    session_db.insert_many_fragments(_self_and_copy(session_id)[:2])
+    assert detect(session_db, session_id, types, threshold=0.8) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("file_end_line", [15, 14])
+def test_detect_identical_one_function_files_give_one_group_of_functions(
+    session_db, session_id, file_end_line
+):
+    session_db.insert_many_fragments(_self_and_copy(session_id, file_end_line))
+    assert detect(session_db, session_id, {1, 2, 3}, threshold=0.8) == (1, 0, 0)
+    (group,) = session_db.get_clone_groups(session_id)
+    assert set(group.member_fragment_ids) == {"func_a", "func_b"}
+
+
+def test_detect_groups_identical_functions_on_the_same_line(session_db, session_id):
+    frags = [
+        _make_frag(fid, session_id, "raw", "norm", ["a"], "/m.js", 1, 1)
+        for fid in ("f1", "f2")
+    ]
+    session_db.insert_many_fragments(frags)
+    assert detect(session_db, session_id, {1, 2, 3}, threshold=0.8) == (1, 0, 0)
 
 
 # ── _is_nested tests ──────────────────────────────────────────────────────────

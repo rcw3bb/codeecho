@@ -6,12 +6,12 @@ File-system scanner that discovers source files for clone detection.
 """
 
 import fnmatch
-import logging
 from pathlib import Path
 
 from braincraft import IgnoreFile
+from logenrich import setup_logger
 
-_logger = logging.getLogger("codeecho.scanner")
+_logger = setup_logger("codeecho.scanner")
 
 EXTENSION_TO_LANGUAGE: dict[str, str] = {
     ".py": "Python",
@@ -74,20 +74,20 @@ def scan(
         path = path.resolve()
         _logger.debug("Scanning: %s", path)
         if path.is_file():
-            if path in seen or _matches_any(path, exclude_patterns):
+            # The type check comes first so that unsupported files cost nothing more.
+            language = EXTENSION_TO_LANGUAGE.get(path.suffix.lower())
+            if language is None or path in seen or _matches_any(path, exclude_patterns):
                 continue
             seen.add(path)
             if ignore_file is not None and ignore_file.is_ignored(path):
                 _logger.debug("Ignored (ignore file): %s", path)
                 continue
-            if language := EXTENSION_TO_LANGUAGE.get(path.suffix.lower()):
-                results.append((path, language))
+            results.append((path, language))
         elif path.is_dir():
             for entry in _walk(path, exclude_patterns, ignore_file):
                 if entry not in seen:
                     seen.add(entry)
-                    if language := EXTENSION_TO_LANGUAGE.get(entry.suffix.lower()):
-                        results.append((entry, language))
+                    results.append((entry, EXTENSION_TO_LANGUAGE[entry.suffix.lower()]))
 
     _logger.debug("Found %d source files across %d path(s)", len(results), len(paths))
     return results
@@ -98,7 +98,7 @@ def _walk(
     exclude_patterns: tuple[str, ...],
     ignore_file: IgnoreFile | None,
 ):
-    """Recursively collect file paths, skipping excluded directories and glob-matched files.
+    """Recursively collect supported source files, skipping excluded directories and matched files.
 
     :since: 1.0.0
     """
@@ -113,7 +113,7 @@ def _walk(
                     _logger.debug("Ignored (ignore file): %s", child)
                     continue
                 yield from _walk(child, exclude_patterns, ignore_file)
-            elif child.is_file():
+            elif child.suffix.lower() in EXTENSION_TO_LANGUAGE and child.is_file():
                 if _matches_any(child, exclude_patterns):
                     continue
                 if ignore_file is not None and ignore_file.is_ignored(child):
