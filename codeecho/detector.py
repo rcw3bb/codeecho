@@ -13,14 +13,16 @@ Detection strategy
 :since: 1.0.0
 """
 
-import logging
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
+
+from logenrich import setup_logger
 
 from .db import SessionDB
 from .models import CloneGroup, Fragment
 
-_logger = logging.getLogger("codeecho.detector")
+_logger = setup_logger("codeecho.detector")
 
 _MAX_SIZE_RATIO: float = 1.3
 
@@ -101,6 +103,33 @@ def _make_group(
 # ── Detection passes ─────────────────────────────────────────────────────────
 
 
+def _group_by_hash(
+    by_hash: dict[str, list[Fragment]], clone_type: int, session_id: str
+) -> tuple[list[CloneGroup], set[str]]:
+    """Turn hash buckets into clone groups, never pairing a fragment with its own container.
+
+    Containers removed from a surviving group stay assigned so later passes do not report them
+    again; the fragments of a dropped group stay unassigned.
+
+    :since: 2.0.0
+    """
+    groups: list[CloneGroup] = []
+    assigned: set[str] = set()
+    for hash_value, members in by_hash.items():
+        id_to_frag = {f.fragment_id: f for f in members}
+        # File fragments go first so that they are the ones dropped when line ranges are equal.
+        ordered = [
+            f.fragment_id
+            for f in sorted(members, key=lambda f: f.fragment_type != "file")
+        ]
+        ids = _remove_nested_members(ordered, id_to_frag, _is_container_pair)
+        if len(ids) >= 2:
+            groups.append(_make_group(session_id, clone_type, ids, rep_hash=hash_value))
+            assigned.update(id_to_frag)
+    _logger.debug("Type-%d: %d clone groups found.", clone_type, len(groups))
+    return groups, assigned
+
+
 def _detect_type1(
     fragments: list[Fragment], session_id: str
 ) -> tuple[list[CloneGroup], set[str]]:
@@ -108,19 +137,11 @@ def _detect_type1(
 
     :since: 1.0.0
     """
-    by_hash: dict[str, list[str]] = defaultdict(list)
+    by_hash: dict[str, list[Fragment]] = defaultdict(list)
     for frag in fragments:
         if frag.raw_hash:
-            by_hash[frag.raw_hash].append(frag.fragment_id)
-
-    groups: list[CloneGroup] = []
-    assigned: set[str] = set()
-    for raw_hash, ids in by_hash.items():
-        if len(ids) >= 2:
-            groups.append(_make_group(session_id, 1, ids, rep_hash=raw_hash))
-            assigned.update(ids)
-    _logger.debug("Type-1: %d clone groups found.", len(groups))
-    return groups, assigned
+            by_hash[frag.raw_hash].append(frag)
+    return _group_by_hash(by_hash, 1, session_id)
 
 
 def _detect_type2(
@@ -130,19 +151,11 @@ def _detect_type2(
 
     :since: 1.0.0
     """
-    by_norm: dict[str, list[str]] = defaultdict(list)
+    by_norm: dict[str, list[Fragment]] = defaultdict(list)
     for frag in fragments:
         if frag.fragment_id not in assigned and frag.normalized_hash:
-            by_norm[frag.normalized_hash].append(frag.fragment_id)
-
-    groups: list[CloneGroup] = []
-    new_assigned: set[str] = set()
-    for norm_hash, ids in by_norm.items():
-        if len(ids) >= 2:
-            groups.append(_make_group(session_id, 2, ids, rep_hash=norm_hash))
-            new_assigned.update(ids)
-    _logger.debug("Type-2: %d clone groups found.", len(groups))
-    return groups, new_assigned
+            by_norm[frag.normalized_hash].append(frag)
+    return _group_by_hash(by_norm, 2, session_id)
 
 
 def _is_nested(frag_a: Fragment, frag_b: Fragment) -> bool:
@@ -159,6 +172,20 @@ def _is_nested(frag_a: Fragment, frag_b: Fragment) -> bool:
         frag_b.start_line <= frag_a.start_line and frag_b.end_line >= frag_a.end_line
     )
     return a_contains_b or b_contains_a
+
+
+def _is_container_pair(frag_a: Fragment, frag_b: Fragment) -> bool:
+    """Like :func:`_is_nested`, but same-type fragments with equal line ranges are siblings.
+
+    :since: 2.0.0
+    """
+    if (
+        frag_a.fragment_type == frag_b.fragment_type
+        and frag_a.start_line == frag_b.start_line
+        and frag_a.end_line == frag_b.end_line
+    ):
+        return False
+    return _is_nested(frag_a, frag_b)
 
 
 def _compare_pair(
@@ -189,7 +216,9 @@ def _compare_pair(
 
 
 def _remove_nested_members(
-    member_ids: list[str], id_to_frag: dict[str, Fragment]
+    member_ids: list[str],
+    id_to_frag: dict[str, Fragment],
+    is_nested: Callable[[Fragment, Fragment], bool] = _is_nested,
 ) -> list[str]:
     """Remove outer container fragments from a group that contain a nested same-file member.
 
@@ -205,7 +234,7 @@ def _remove_nested_members(
         for jdx in range(idx + 1, len(ids)):
             frag_a = id_to_frag[ids[idx]]
             frag_b = id_to_frag[ids[jdx]]
-            if _is_nested(frag_a, frag_b):
+            if is_nested(frag_a, frag_b):
                 size_a = frag_a.end_line - frag_a.start_line
                 size_b = frag_b.end_line - frag_b.start_line
                 # Keep the more specific (smaller) fragment; drop the outer container

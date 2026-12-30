@@ -1,6 +1,6 @@
 # codeecho
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/rcw3bb/codeecho/blob/main/LICENSE) [![Version](https://img.shields.io/badge/Version-1.3.0-green.svg)](https://github.com/rcw3bb/codeecho/blob/main/CHANGELOG.md) [![Python](https://img.shields.io/badge/Python-3.14%2B-blue)](https://www.python.org/) [![PyPI](https://img.shields.io/badge/PyPI-codeecho-orange)](https://pypi.org/project/codeecho/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/rcw3bb/codeecho/blob/main/LICENSE) [![Version](https://img.shields.io/badge/Version-2.0.0-green.svg)](https://github.com/rcw3bb/codeecho/blob/main/CHANGELOG.md) [![Python](https://img.shields.io/badge/Python-3.14%2B-blue)](https://www.python.org/) [![PyPI](https://img.shields.io/badge/PyPI-codeecho-orange)](https://pypi.org/project/codeecho/)
 
 > A developer tool that scans your codebase to detect and highlight **echoes** of duplicated or near-duplicated code, so you can refactor toward cleaner, more maintainable designs.
 
@@ -17,7 +17,7 @@ pip install codeecho
 ## Usage
 
 ```powershell
-python -m codeecho <path> [options]
+codeecho <path> [options]
 ```
 
 ### Clone detection levels
@@ -60,51 +60,95 @@ python -m codeecho <path> [options]
 | `--target-list` | `false` | Treat `PATH` as a single existing file listing target paths (files and/or directories), one per line, instead of individual `PATH` arguments. Blank lines and lines starting with `#` are skipped. |
 | `--basis <file>` | _(none)_ | File listing basis target paths, one per line — same format as `--target-list`. Absolute file/directory entries are merged into the scan automatically and matched exactly; relative entries (e.g. a bare filename like `Foo.gs`) are matched by filename/suffix against any file discovered in the scan. The report is filtered to only clone groups touching at least one basis file, and groups duplicated purely among basis files are flagged (`basis_internal` in JSON, a "Basis-to-Basis" badge in HTML). |
 | `--code-blocks-only` | `false` | Only process code blocks (functions and classes). Whole-file fragments are not extracted, so files are not compared against each other as a whole. |
+| `--write-baseline <file>` | _(none)_ | Record the number of clone groups per file and clone type in a JSON baseline, replacing an existing file. Reports are written as usual. Cannot be combined with `--baseline`. |
+| `--baseline <file>` | _(none)_ | Report only the findings above the counts in a baseline written by `--write-baseline`. The file is never changed. |
 | `--version` | | Print the version and exit. |
 | `-h, --help` | | Show help and exit. |
+
+Invalid values are rejected before anything is scanned or written. That includes unknown `--types`
+entries, blank values, an `--output` name with folder parts, list-file entries that do not exist, and
+a `--write-baseline` path that is a source file, a report file, one of the list files, or the output
+or database folder. `--write-baseline` takes a file, such as `codeecho-baseline.json`.
+
+### Exit status
+
+| Status | Meaning |
+|--------|---------|
+| `0` | No findings, or nothing above the baseline. |
+| `1` | Findings, or findings above the baseline. The reports are written first. |
+| `2` | Invalid input, or the run failed or was interrupted, including when its output pipe is closed early. |
+
+A file that cannot be processed is shown and logged, and the scan carries on. It does not change the
+exit status, so check the output if you need to know that every file was examined.
+
+A fragment is never reported as a duplicate of the fragment that contains it: a file holding a single
+function is not a clone of that function.
+
+### Baselines
+
+A baseline lets a pipeline fail on new duplication while accepting what already exists.
+
+```powershell
+codeecho src --write-baseline codeecho-baseline.json
+codeecho src --baseline codeecho-baseline.json
+```
+
+A file's count for a clone type is the number of clone groups of that type with a member in the file.
+When a count rises above the baseline, every group of that type in that file is reported, because
+counts cannot tell which one is new. The console and both reports state that a baseline was applied,
+how many groups it hid, and any detection setting (`--types`, `--threshold`, `--min-tokens`,
+`--code-blocks-only`) that differs from the one the baseline was written with.
+
+File paths are stored relative to the folder holding the baseline, so keep the file with the code.
+Because only counts are compared:
+
+- A renamed or moved file counts as new.
+- Removing one duplicate and adding another of the same type in the same file goes unnoticed.
+- Another copy of a block inside a file already in its group does not raise that file's count.
+- Differences in scanned paths, `--exclude`, or `--basis` between runs are not detected.
 
 ### Examples
 
 Scan the current directory and write both JSON and HTML reports:
 
 ```powershell
-python -m codeecho .
+codeecho .
 ```
 
 Detect only Type-1 and Type-2 clones in a `src/` tree:
 
 ```powershell
-python -m codeecho src --types 1,2
+codeecho src --types "1,2"
 ```
 
 Scan with a custom output name and directory:
 
 ```powershell
-python -m codeecho . --output my-scan --output-dir audit/reports
+codeecho . --output my-scan --output-dir audit/reports
 ```
 
 Lower the Type-3 threshold to catch more near-duplicates:
 
 ```powershell
-python -m codeecho . --threshold 0.6
+codeecho . --threshold 0.6
 ```
 
 Exclude test and vendor directories:
 
 ```powershell
-python -m codeecho . --exclude "*/tests/*" --exclude "*/vendor/*"
+codeecho . --exclude "*/tests/*" --exclude "*/vendor/*"
 ```
 
 Scan targets listed in a file, one path per line:
 
 ```powershell
-python -m codeecho targets.txt --target-list
+codeecho targets.txt --target-list
 ```
 
 Find where code from a reference/basis set of files is duplicated elsewhere in the codebase:
 
 ```powershell
-python -m codeecho src --basis basis.txt
+codeecho src --basis basis.txt
 ```
 
 ## Configuration
@@ -143,14 +187,15 @@ poetry install
 ### Run
 
 ```powershell
-poetry run python -m codeecho <path> [options]
+poetry run codeecho <path> [options]
 ```
 
 ### Architecture
 
 ```mermaid
 flowchart TD
-    CLI["__main__.py\n(Click CLI)"] --> ScannerM["scanner.py\nFile discovery"]
+    CLI["__main__.py\n(Click CLI)"] --> Validation["validation.py\nInput checks"]
+    Validation --> ScannerM["scanner.py\nFile discovery"]
     ScannerM --> Parser["parser.py\nTree-sitter parsing"]
     Parser --> Extractor["extractor.py\nFragment extraction\n(functions · classes · files)"]
     Extractor --> Normalizer["normalizer.py\nRegex tokeniser\nType-2 normalisation"]
@@ -158,8 +203,10 @@ flowchart TD
     Fingerprint --> DB["db.py\nSQLite session store"]
     DB --> Detector["detector.py\nType-1 / 2 hash grouping\nType-3 Jaccard similarity"]
     Detector --> DB
-    DB --> JSON["reporter/json_reporter.py\nJSON report"]
-    DB --> HTML["reporter/html_reporter.py\nHTML report"]
+    DB --> Findings["findings.py\nSelect groups to report"]
+    Findings --> Baseline["baseline.py\nWrite or compare counts"]
+    Baseline --> JSON["reporter/json_reporter.py\nJSON report"]
+    Baseline --> HTML["reporter/html_reporter.py\nHTML report"]
     DB -->|delete session| Cleanup["Session cleanup"]
 ```
 

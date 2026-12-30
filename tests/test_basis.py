@@ -8,7 +8,6 @@ Tests for codeecho.basis.
 from pathlib import Path
 
 from codeecho.basis import (
-    count_basis_groups_by_type,
     filter_groups_for_basis,
     resolve_basis_files,
 )
@@ -137,31 +136,3 @@ def test_filter_groups_for_basis_flags_all_basis_group_as_internal():
     assert len(result) == 1
     _, _, basis_internal = result[0]
     assert basis_internal is True
-
-
-# ---------------------------------------------------------------------------
-# count_basis_groups_by_type
-# ---------------------------------------------------------------------------
-
-
-def test_count_basis_groups_by_type_counts_only_basis_touching_groups():
-    """Only groups touching a basis file are counted, bucketed by clone_type."""
-    basis_files = frozenset({"/basis/a.py"})
-    g1 = CloneGroup(group_id="g1", session_id="s1", clone_type=1)
-    g1_members = [_frag("f1", "/basis/a.py"), _frag("f2", "/src/b.py")]
-    g2 = CloneGroup(group_id="g2", session_id="s1", clone_type=2)
-    g2_members = [_frag("f3", "/basis/a.py"), _frag("f4", "/src/c.py")]
-    g3 = CloneGroup(group_id="g3", session_id="s1", clone_type=1)
-    g3_members = [_frag("f5", "/src/d.py"), _frag("f6", "/src/e.py")]
-    counts = count_basis_groups_by_type(
-        [(g1, g1_members), (g2, g2_members), (g3, g3_members)], basis_files
-    )
-    assert counts == {1: 1, 2: 1, 3: 0}
-
-
-def test_count_basis_groups_by_type_empty_when_no_matches():
-    """No basis-touching groups yields zero counts for every type."""
-    group = CloneGroup(group_id="g1", session_id="s1", clone_type=3)
-    members = [_frag("f1", "/src/a.py"), _frag("f2", "/src/b.py")]
-    counts = count_basis_groups_by_type([(group, members)], frozenset({"/basis/x.py"}))
-    assert counts == {1: 0, 2: 0, 3: 0}

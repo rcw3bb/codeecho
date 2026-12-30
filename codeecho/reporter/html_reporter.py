@@ -9,17 +9,15 @@ and expandable code-snippet cards for every clone group.
 :since: 1.0.0
 """
 
-import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
 from jinja2 import BaseLoader, Environment
+from logenrich import setup_logger
 
-from .. import basis as basis_module
-from ..db import SessionDB
-from ..models import ScanResult
+from ..models import CLONE_TYPES, ReportGroup, ScanResult
 
-_logger = logging.getLogger("codeecho.reporter.html")
+_logger = setup_logger("codeecho.reporter.html")
 
 # ── Jinja2 template ───────────────────────────────────────────────────────────
 
@@ -82,11 +80,29 @@ _TEMPLATE: str = """<!DOCTYPE html>
       font-size:.8rem;line-height:1.5;max-height:320px}
   .empty{color:var(--muted);font-style:italic;padding:.5rem 0}
   footer{margin-top:2rem;color:var(--muted);font-size:.8rem}
+  .baseline-banner{border:2px solid var(--accent);background:var(--surface);border-radius:8px;
+                   padding:.9rem 1.25rem;margin-bottom:1rem;font-size:1rem}
+  .settings-warning{border:2px solid var(--t2);color:var(--t2);border-radius:8px;
+                    padding:.9rem 1.25rem;margin-bottom:1rem}
 </style>
 </head>
 <body>
 <h1>CodeEcho <span style="color:var(--muted);font-size:1rem;font-weight:400">v{{ result.version }}</span></h1>
 <div class="subtitle">Clone Detection Report &mdash; {{ generated_at }}</div>
+{% if result.baseline %}
+<div class="baseline-banner">
+  <strong>Baseline applied</strong> &mdash; {{ result.baseline.path }}<br/>
+  {{ result.baseline.hidden_count }} clone groups hidden; only findings above the baseline are shown.
+</div>
+{% if result.baseline.setting_differences %}
+<div class="settings-warning">
+  <strong>Settings differ from the baseline</strong>
+  {% for difference in result.baseline.setting_differences %}
+  <div>{{ difference.describe() }}</div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
 
 <div class="toolbar">
   <button class="btn" onclick="toggleAll(true)">Expand All</button>
@@ -161,7 +177,7 @@ _TEMPLATE: str = """<!DOCTYPE html>
 </details>
 {% endfor %}
 
-<footer>Scan path{{ 's' if result.scan_path | length > 1 else '' }}: {{ result.scan_path | join(', ') }} &bull; Session: {{ result.session_id }}{% if result.basis_paths %} &bull; Basis: {{ result.basis_paths | join(', ') }}{% endif %}</footer>
+<footer>Scan path{{ 's' if result.scan_path | length > 1 else '' }}: {{ result.scan_path | join(', ') }} &bull; Session: {{ result.session_id }}{% if result.basis_paths %} &bull; Basis: {{ result.basis_paths | join(', ') }}{% endif %}{% if not result.baseline %} &bull; Baseline: not applied{% endif %}</footer>
 
 <script>
 function toggleAll(open) {
@@ -192,42 +208,29 @@ function filterType(type) {
 
 
 def write(
-    session_db: SessionDB,
     result: ScanResult,
+    findings: list[ReportGroup],
     output_path: Path,
     basis_files: frozenset[str] | None = None,
 ) -> Path:
-    """Render all clone groups for *result.session_id* to an HTML file at *output_path*.
+    """Render *findings* to an HTML file at *output_path*.
 
-    When *basis_files* is given, only groups touching at least one basis file are
-    rendered, groups duplicated purely among basis files get a distinct badge, and
-    each Type-N stat tile shows the basis-touching count in parentheses.
+    When *basis_files* is given, groups duplicated purely among basis files get a
+    distinct badge and each Type-N stat tile shows the basis-touching count in
+    parentheses.
 
-    :param session_db: Open :class:`~codeecho.db.SessionDB` context.
     :param result: Summary statistics from the scan.
+    :param findings: Clone groups to report, already selected by the caller.
     :param output_path: Destination HTML file path.
     :param basis_files: Resolved ``--basis`` file paths, or ``None`` when unused.
     :returns: The resolved path of the written file.
     :since: 1.0.0
     """
-    groups = session_db.get_clone_groups(result.session_id)
-    groups_with_members = [(g, session_db.get_fragments_for_group(g)) for g in groups]
-
-    groups_by_type: dict[int, list[dict]] = {1: [], 2: [], 3: []}
-    if basis_files is not None:
-        for group, members, basis_internal in basis_module.filter_groups_for_basis(
-            groups_with_members, basis_files
-        ):
-            entry = {
-                "group": group,
-                "members": members,
-                "basis_internal": basis_internal,
-            }
-            groups_by_type[group.clone_type].append(entry)
-    else:
-        for group, members in groups_with_members:
-            entry = {"group": group, "members": members, "basis_internal": False}
-            groups_by_type[group.clone_type].append(entry)
+    groups_by_type: dict[int, list[ReportGroup]] = {
+        clone_type: [] for clone_type in CLONE_TYPES
+    }
+    for finding in findings:
+        groups_by_type[finding.group.clone_type].append(finding)
 
     env = Environment(loader=BaseLoader(), autoescape=True)  # type: ignore[call-arg]
     tmpl = env.from_string(_TEMPLATE)

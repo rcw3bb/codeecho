@@ -7,6 +7,9 @@ Data models for the codeecho duplicate detection pipeline.
 
 from dataclasses import dataclass, field
 
+BASELINE_FORMAT_VERSION = 1
+CLONE_TYPES: tuple[int, ...] = (1, 2, 3)
+
 
 @dataclass(slots=True)
 class Fragment:  # pylint: disable=too-many-instance-attributes
@@ -40,6 +43,91 @@ class CloneGroup:
 
 
 @dataclass
+class ReportGroup:
+    """
+    One clone group selected for reporting.
+
+    :author: Ron Webb
+    :since: 2.0.0
+    """
+
+    group: CloneGroup
+    members: list[Fragment]
+    basis_internal: bool | None = None
+
+
+@dataclass(frozen=True)
+class ScanSettings:
+    """The options that decide what counts as a clone.
+
+    :author: Ron Webb
+    :since: 2.0.0
+    """
+
+    types: tuple[int, ...]
+    threshold: float
+    min_tokens: int
+    code_blocks_only: bool
+
+
+@dataclass
+class Baseline:
+    """Finding counts per file key and clone type, with the settings that produced them.
+
+    :author: Ron Webb
+    :since: 2.0.0
+    """
+
+    settings: ScanSettings
+    counts: dict[str, dict[int, int]]
+    format_version: int = BASELINE_FORMAT_VERSION
+
+
+@dataclass(frozen=True)
+class SettingDifference:
+    """A detection setting whose value differs from the one the baseline was written with.
+
+    :author: Ron Webb
+    :since: 2.0.0
+    """
+
+    setting: str
+    baseline: object
+    current: object
+
+    @staticmethod
+    def format_value(value: object) -> str:
+        """Return *value* as shown to the user.
+
+        :since: 2.0.0
+        """
+        return ",".join(map(str, value)) if isinstance(value, tuple) else str(value)
+
+    def describe(self) -> str:
+        """Return the difference as a sentence.
+
+        :since: 2.0.0
+        """
+        return (
+            f"{self.setting} differs from the baseline (baseline: {self.format_value(self.baseline)}, "
+            f"this run: {self.format_value(self.current)})"
+        )
+
+
+@dataclass(frozen=True)
+class BaselineOutcome:
+    """What applying ``--baseline`` did to a run.
+
+    :author: Ron Webb
+    :since: 2.0.0
+    """
+
+    path: str
+    hidden_count: int
+    setting_differences: list[SettingDifference] = field(default_factory=list)
+
+
+@dataclass
 class ScanResult:  # pylint: disable=too-many-instance-attributes
     """Summary statistics for a completed duplicate detection scan."""
 
@@ -55,3 +143,4 @@ class ScanResult:  # pylint: disable=too-many-instance-attributes
     basis_type1_groups: int = 0
     basis_type2_groups: int = 0
     basis_type3_groups: int = 0
+    baseline: BaselineOutcome | None = None

@@ -7,20 +7,30 @@ maintainable designs.
 :since: 1.0.0
 """
 
+import sys
+
 from env_dir_bootstrap import EnvDirBootstrap
 from logenrich import setup_logger
 
-__version__ = "1.3.0"
+__version__ = "2.0.0"
 
-_bootstrapper = EnvDirBootstrap(
-    env_var="CODEECHO_CONFIG_DIR",
-    resources=["logging.ini", ".ignore", "config.ini"],
-    package="codeecho",
-)
+# This runs at import, before the CLI's own error handling exists. A broad handler is needed
+# because logging.ini is user-editable and its values are evaluated.
+try:
+    _bootstrapper = EnvDirBootstrap(
+        env_var="CODEECHO_CONFIG_DIR",
+        resources=["logging.ini", ".ignore", "config.ini"],
+        package="codeecho",
+    )
 
-_bootstrapper.setup()
+    _bootstrapper.setup()
 
-CONF_DIR = str(_bootstrapper.get_dir())
-DEFAULT_IGNORE_PATH = _bootstrapper.resolve(".ignore")
+    CONF_DIR = str(_bootstrapper.get_dir())
+    DEFAULT_IGNORE_PATH = _bootstrapper.resolve(".ignore")
 
-setup_logger("codeecho", conf_dir=CONF_DIR)
+    setup_logger("codeecho", conf_dir=CONF_DIR)
+except Exception as exc:  # pylint: disable=broad-exception-caught
+    sys.stderr.write(
+        f"codeecho: cannot set up configuration or logging: {type(exc).__name__}: {exc}\n"
+    )
+    raise SystemExit(2) from exc

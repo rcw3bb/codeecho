@@ -6,6 +6,8 @@ Tests for codeecho.scanner.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from braincraft import IgnoreFile
 
@@ -141,3 +143,29 @@ def test_scan_deduplication(tmp_path):
     # Pass the file directly AND its parent directory — should not duplicate.
     results = scan((f, tmp_path))
     assert len(results) == 1
+
+
+def test_scan_never_examines_unsupported_files(tmp_path):
+    """Unsupported files reach neither --exclude matching nor the ignore rules.
+
+    :since: 2.0.0
+    """
+    for name in ("app.py", "UPPER.PY", "notes.txt", "data.bin", "README"):
+        (tmp_path / name).write_text("x = 1", encoding="utf-8")
+    folder = tmp_path / "assets.png"
+    folder.mkdir()
+    (folder / "inner.py").write_text("x = 1", encoding="utf-8")
+    examined: list[str] = []
+
+    def record(path, *_args):
+        examined.append(path.name)
+        return False
+
+    with patch("codeecho.scanner._matches_any", side_effect=record):
+        results = scan(
+            (tmp_path, tmp_path / "notes.txt"),
+            ignore_file=SimpleNamespace(is_ignored=record),
+        )
+
+    assert sorted(p.name for p, _ in results) == ["UPPER.PY", "app.py", "inner.py"]
+    assert set(examined) == {"app.py", "UPPER.PY", "inner.py", "assets.png"}

@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0 - 2026-12-30
+
+### Added
+
+- `--write-baseline FILE`: records the number of clone groups per file and clone type in a JSON
+  baseline.
+- `--baseline FILE`: reports only the findings above a baseline. The console and both reports state
+  that a baseline was applied, how many clone groups it hid, and any detection setting that differs.
+- JSON reports have a `baseline` object; HTML reports show a baseline banner or
+  "Baseline: not applied".
+
+### Changed
+
+- **Breaking:** the exit status is now `1` when there are findings (or findings above the baseline)
+  and `2` on invalid input or failure. It was `0` whenever a scan completed.
+- **Breaking:** input that was tolerated before is now rejected, including unknown `--types` entries,
+  blank values, a `--threshold` of `nan`, and `--target-list` or `--basis` entries that do not exist.
+- Unsupported file types are set aside before `--exclude` and ignore rules are checked.
+- Per-file processing errors are now logged, and files that cannot be parsed are shown.
+
+### Fixed
+
+- A function or class is no longer reported as a Type-1 or Type-2 clone of the file or class that
+  contains it, so some codebases report fewer groups than before.
+- A failure to set up configuration or logging exits `2` instead of `1`.
+- Closing the output pipe early exits `2`.
+
 ## 1.3.0 - 2026-10-31
 
 ### Added

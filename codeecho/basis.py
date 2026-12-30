@@ -82,20 +82,3 @@ def filter_groups_for_basis(
             continue
         result.append((group, members, all(member_is_basis)))
     return result
-
-
-def count_basis_groups_by_type(
-    groups_with_members: list[tuple[CloneGroup, list[Fragment]]],
-    basis_files: frozenset[str],
-) -> dict[int, int]:
-    """Count basis-touching clone groups per clone type (1, 2, 3).
-
-    :param groups_with_members: ``(group, members)`` pairs for every detected clone group.
-    :param basis_files: Resolved basis file paths, as returned by :func:`resolve_basis_files`.
-    :returns: Mapping of clone type to the number of basis-touching groups of that type.
-    :since: 1.2.0
-    """
-    counts: dict[int, int] = {1: 0, 2: 0, 3: 0}
-    for group, _, _ in filter_groups_for_basis(groups_with_members, basis_files):
-        counts[group.clone_type] = counts.get(group.clone_type, 0) + 1
-    return counts
